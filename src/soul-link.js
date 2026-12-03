@@ -96,7 +96,11 @@ export function validatePokemonState(s, previous=null) {
   if(previous){
     const old=new Map(previous.pokemon.map(p=>[p.id,p])), next=new Set(pids), nextEnc=new Set(eids);
     for(const p of s.pokemon){const p0=old.get(p.id);if(p0&&(p0.status==="dead"&&p.status!=="dead"||p0.trainer_id!==p.trainer_id||p0.encounter_id!==p.encounter_id||p0.location_id!==p.location_id||Number(p0.species_id)!==Number(p.species_id)))return "A dead Pokémon cannot be revived; its trainer, species and original encounter are permanent.";}
-    if(previous.pokemon.some(p=>!next.has(p.id))||previous.encounters.some(e=>!nextEnc.has(e.id)))return "Pokémon and encounter history cannot be deleted.";
+    const removedEncounters=new Set(previous.encounters.filter(e=>!nextEnc.has(e.id)).map(e=>e.id));
+    if(previous.pokemon.some(p=>!next.has(p.id)&&!removedEncounters.has(p.encounter_id)))return "A Pokémon can only be deleted together with its entire Soul Link.";
+    if([...removedEncounters].some(id=>s.pokemon.some(p=>p.encounter_id===id)))return "A Soul Link must be deleted as a complete group.";
+    const nextLocations=new Set(lids);
+    if(previous.locations.some(location=>!nextLocations.has(location.id)&&s.encounters.some(e=>e.location_id===location.id)))return "A location cannot be deleted while its encounter remains.";
   }
   return null;
 }
