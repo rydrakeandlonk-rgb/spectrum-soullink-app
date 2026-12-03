@@ -100,12 +100,16 @@ async function readState(db) {
 
 export async function handlePokemonApi(request,env,url,identity) {
   if(url.pathname!=="/api/admin/pokemon/state")return json({error:"Not found"},404);
-  // This Worker has workers_dev disabled and is only reachable through the
-  // Control Center Service Binding. The gateway authenticates the browser
-  // session and supplies the verified user ID on this private request.
-  const userId=String(request.headers.get("X-Spectrum-User")||"");
-  if(!/^\d{1,30}$/.test(userId)) return json({error:"Unauthorized"},401);
-  identity={twitch_user_id:userId};
+  // The standalone public Worker requires a private admin credential.
+  // Never trust X-Spectrum-User: callers can forge arbitrary request headers.
+  const expected=String(env.SOULLINK_ADMIN_TOKEN||"");
+  const supplied=String(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+  if(!expected) return json({error:"Admin access is not configured yet. Set the SOULLINK_ADMIN_TOKEN Worker secret."},503);
+  if(supplied.length!==expected.length) return json({error:"Unauthorized"},401);
+  let mismatch=0;
+  for(let i=0;i<expected.length;i++) mismatch|=expected.charCodeAt(i)^supplied.charCodeAt(i);
+  if(mismatch!==0) return json({error:"Unauthorized"},401);
+  identity={twitch_user_id:String(env.SOULLINK_ADMIN_USER_ID||"standalone-admin")};
   if(request.method==="GET")return json(await readState(env.CONTROL_DB));
   if(request.method!=="PUT")return json({error:"Method not allowed"},405);
   if(request.headers.get("Origin")!==url.origin)return json({error:"Invalid request origin."},403);
@@ -145,7 +149,7 @@ const PAGE = String.raw`<!doctype html><html lang="en"><head><meta charset="utf-
 </style></head><body><header><a href="/">SPECTRUM <span class="muted">/ CONTROL CENTER / POKÉMON</span></a><div class="bar"><a href="/pokemon/overlay" target="_blank"><button>OBS Overlay</button></a><button id="reload">Reload</button><button class="primary" id="save">Save changes</button></div></header><main><h1>Platinum Soul Link</h1><div class="muted">Shared encounter locations, linked Pokémon and active parties.</div><div class="notice">If one caught Pokémon dies, every caught Pokémon from that encounter dies too — including boxed partners and Pokémon owned by other trainers. Failed encounters do not create Pokémon.</div><div id="status" class="status">Loading…</div><section class="card"><h2>Trainers & parties</h2><div id="trainers" class="grid"></div><button id="add-trainer">Add trainer</button></section><section class="card"><h2>Encounter locations</h2><button id="add-location">Add route / location</button><div id="locations"></div></section><section class="card"><h2>Pokémon collection</h2><div id="collection" class="grid"></div></section></main>
 <script>
 (function(){'use strict';var api='/api/admin/pokemon/state',s=null,v=0,dirty=false,$=function(x){return document.getElementById(x)},id=function(p){return p+'-'+Math.random().toString(36).slice(2,9)+'-'+Date.now().toString(36)},esc=function(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})},pOf=function(x){return s.pokemon.find(function(p){return p.id===x})},msg=function(x){$('status').textContent=x},mark=function(){dirty=true;msg('Unsaved changes')};
-async function req(method,body){var r=await fetch(api,{method:method,credentials:'same-origin',headers:method==='GET'?{}:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}),d=await r.json().catch(function(){return {}});if(!r.ok)throw Error(d.error||'Request failed');return d}
+async function req(method,body){var token=sessionStorage.getItem('soullink_admin_token');if(!token){token=prompt('Enter the Soul Link admin access token:');if(!token)throw Error('Admin access token required.');sessionStorage.setItem('soullink_admin_token',token.trim());token=token.trim()}var headers={'Authorization':'Bearer '+token};if(method!=='GET')headers['Content-Type']='application/json';var r=await fetch(api,{method:method,credentials:'same-origin',headers:headers,body:body?JSON.stringify(body):undefined}),d=await r.json().catch(function(){return {}});if(r.status===401){sessionStorage.removeItem('soullink_admin_token');throw Error('Invalid admin token. Reload the page and try again.')}if(!r.ok)throw Error(d.error||'Request failed');return d}
 function render(){var trainers=$('trainers');trainers.innerHTML=s.trainers.map(function(t){var slots=t.party.map(function(pid,i){return '<div class="slot">Slot '+(i+1)+'<select data-party="'+t.id+'" data-slot="'+i+'"><option value="">Empty</option>'+s.pokemon.filter(function(p){return p.trainer_id===t.id&&p.status==='alive'}).map(function(p){return '<option value="'+p.id+'" '+(pid===p.id?'selected':'')+'>'+esc(p.nickname||p.species_name||('#'+p.species_id))+'</option>'}).join('')+'</select></div>'}).join('');return '<div class="card"><div class="field"><label>Trainer</label><input data-name="'+t.id+'" value="'+esc(t.name)+'"></div><div class="party">'+slots+'</div></div>'}).join('');
 trainers.querySelectorAll('[data-name]').forEach(function(el){el.onchange=function(){s.trainers.find(function(t){return t.id===el.dataset.name}).name=el.value.trim().slice(0,40)||'Trainer';mark()}});
 trainers.querySelectorAll('[data-party]').forEach(function(el){el.onchange=function(){var t=s.trainers.find(function(x){return x.id===el.dataset.party}),i=Number(el.dataset.slot),x=el.value||null;if(x&&t.party.some(function(z,j){return j!==i&&z===x})){msg('That Pokémon is already in another party slot.');el.value=t.party[i]||'';return}t.party[i]=x;mark()}});
