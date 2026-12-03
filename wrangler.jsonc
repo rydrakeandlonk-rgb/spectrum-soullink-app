@@ -2,6 +2,7 @@
   "name": "pokemon-soulink-app",
   "main": "src/index.js",
   "compatibility_date": "2026-10-19",
+  "account_id": "4a0de08b9904e6bfde1bc69ce12ad16f",
   "workers_dev": true,
   "observability": { "logs": { "enabled": true, "head_sampling_rate": 1 } },
   "d1_databases": [{
