@@ -1,12 +1,35 @@
 # Spectrum Pokémon Soul Link
 
-Standalone Pokémon Platinum Soul Link application for Spectrum Control Center.
+Standalone Pokémon Platinum Soul Link application.
 
 - Worker: `pokemon-soulink-app`
+- Public app: `/app`
+- Public OBS overlay: `/overlay`
+- Public health check: `/health`
+- Public read-only overlay data: `/api/pokemon/overlay`
+- Admin editor API: `/api/admin/pokemon/state` (requires `Authorization: Bearer <SOULLINK_ADMIN_TOKEN>`)
 - Shared database: `spectrum-control-center-db` via `CONTROL_DB`
-- State: one versioned JSON row in `pokemon_soul_link_state`
-- Public overlay: `/overlay` and read-only `/api/overlay`
-- Editor API: `/api/admin/pokemon/state`, reachable only through the private Control Center Service Binding.
+- State: existing `pokemon_soul_link_state` row; this Worker does not run migrations.
+
+## Security
+
+The editor API is protected by the Worker secret `SOULLINK_ADMIN_TOKEN`. Never put this value in source code or commit it to the repository. The editor prompts for the token and keeps it only in the current browser tab's session storage. The OBS overlay remains public and read-only.
+
+## Deployment
+
+The GitHub Actions workflow deploys this Worker independently. Add these repository Actions secrets:
+
+- `CLOUDFLARE_API_TOKEN` — Cloudflare API token with Workers Scripts edit and D1 access needed for the configured binding.
+- `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID.
+- `SOULLINK_ADMIN_TOKEN` — a long random secret used to protect editing.
+
+Generate a token locally, for example in PowerShell:
+
+```powershell
+[Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 } | ForEach-Object { [byte]$_ }))
+```
+
+Add the generated value as the `SOULLINK_ADMIN_TOKEN` Actions secret. Do not paste it into chat or commit it.
 
 ## Local development
 
@@ -14,7 +37,3 @@ Standalone Pokémon Platinum Soul Link application for Spectrum Control Center.
 npm install
 npx wrangler dev
 ```
-
-The Worker has `workers_dev` disabled. Its editor API is only reachable through the Control Center Service Binding, where Control Center authenticates the signed-in administrator and forwards the verified user ID. The public overlay is exposed through Control Center read-only routes.
-
-The state table is provisioned by Control Center migration `0037_pokemon_soul_link_state.sql`; this Worker intentionally does not run migrations.
