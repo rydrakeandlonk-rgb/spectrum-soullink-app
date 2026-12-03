@@ -98,21 +98,77 @@ async function readState(db) {
   return {state,version:Number(row.version||1),updated_at:Number(row.updated_at||0)};
 }
 
-export async function handlePokemonApi(request,env,url,identity) {
+const CONTROL_CENTER_ORIGIN = "https://spectrum-control-center.rydrakeandlonk.workers.dev";
+const SOULLINK_APPLICATION_ID = "spectrum-pokemon-soul-link";
+
+function sessionCookie(request) {
+  for (const part of String(request.headers.get("Cookie") || "").split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === "spectrum_session") return part.slice(separator + 1).trim();
+  }
+  return null;
+}
+
+async function hashSessionToken(token) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function requirePokemonEditorIdentity(request, env) {
+  if (!env.CONTROL_DB) return json({ error: "Control Center database is not configured." }, 503);
+  const token = sessionCookie(request);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return json({ error: "Control Center authentication required." }, 401);
+
+  const now = Math.floor(Date.now() / 1000);
+  const session = await env.CONTROL_DB.prepare(`
+    SELECT s.twitch_user_id, m.status AS member_status, m.membership_type
+    FROM sessions s
+    JOIN members m ON m.twitch_user_id = s.twitch_user_id
+    WHERE s.token_hash = ?
+      AND s.revoked_at IS NULL
+      AND s.expires_at > ?
+  `).bind(await hashSessionToken(token), now).first();
+
+  if (!session || session.member_status !== "active") {
+    return json({ error: "Your Control Center session is no longer active. Sign in again." }, 401);
+  }
+
+  const application = await env.CONTROL_DB.prepare(`
+    SELECT a.status AS app_status, maa.access_mode,
+      EXISTS (
+        SELECT 1 FROM guest_access g
+        WHERE g.twitch_user_id = m.twitch_user_id
+          AND g.status = 'active' AND g.access_enabled = 1
+          AND g.expires_at > ?
+      ) AS guest_active
+    FROM applications a
+    JOIN members m ON m.twitch_user_id = ?
+    LEFT JOIN member_app_access maa
+      ON maa.twitch_user_id = m.twitch_user_id AND maa.app_id = a.app_id
+    WHERE a.app_id = ?
+  `).bind(now, session.twitch_user_id, SOULLINK_APPLICATION_ID).first();
+
+  if (!application || application.app_status !== "active") {
+    return json({ error: "Pokémon Soul Link is not registered in the Control Center." }, 503);
+  }
+  const isGuest = session.membership_type === "guest";
+  if (isGuest
+      ? !(Number(application.guest_active) === 1 && application.access_mode === "allow")
+      : application.access_mode === "deny") {
+    return json({ error: "Your Spectrum account does not have Pokémon Soul Link access." }, 403);
+  }
+
+  return { twitch_user_id: String(session.twitch_user_id) };
+}
+
+export async function handlePokemonApi(request,env,url) {
   if(url.pathname!=="/api/admin/pokemon/state")return json({error:"Not found"},404);
-  // The standalone public Worker requires a private admin credential.
-  // Never trust X-Spectrum-User: callers can forge arbitrary request headers.
-  const expectedToken=String(env.SOULLINK_ADMIN_TOKEN||"");
-  const supplied=String(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
-  if(!expectedToken) return json({error:"Admin access is not configured yet. Set the SOULLINK_ADMIN_TOKEN Worker secret."},503);
-  if(supplied.length!==expectedToken.length) return json({error:"Unauthorized"},401);
-  let mismatch=0;
-  for(let i=0;i<expectedToken.length;i++) mismatch|=expectedToken.charCodeAt(i)^supplied.charCodeAt(i);
-  if(mismatch!==0) return json({error:"Unauthorized"},401);
-  identity={twitch_user_id:String(env.SOULLINK_ADMIN_USER_ID||"standalone-admin")};
+  const identity = await requirePokemonEditorIdentity(request, env);
+  if (identity instanceof Response) return identity;
   if(request.method==="GET")return json(await readState(env.CONTROL_DB));
   if(request.method!=="PUT")return json({error:"Method not allowed"},405);
-  if(request.headers.get("Origin")!==url.origin)return json({error:"Invalid request origin."},403);
+  if(request.headers.get("Origin")!==CONTROL_CENTER_ORIGIN)return json({error:"Invalid request origin."},403);
   if(!(request.headers.get("Content-Type")||"").toLowerCase().startsWith("application/json"))return json({error:"JSON required."},415);
   const raw=await request.text();if(raw.length>262144)return json({error:"Tracker state exceeds 256 KB."},413);
   let body;try{body=JSON.parse(raw);}catch{return json({error:"Invalid JSON."},400);}
@@ -128,7 +184,7 @@ export async function handlePokemonApi(request,env,url,identity) {
   const result=await env.CONTROL_DB.prepare("INSERT INTO pokemon_soul_link_state (state_id,state_json,version,updated_at,updated_by) VALUES (?,?,1,?,?) ON CONFLICT(state_id) DO UPDATE SET state_json=excluded.state_json,version=pokemon_soul_link_state.version+1,updated_at=excluded.updated_at,updated_by=excluded.updated_by WHERE pokemon_soul_link_state.version = ?")
     .bind(STATE_ID,encoded,now,String(identity.twitch_user_id),expected).run();
   if(Number(result.meta?.changes||0)!==1)return json({error:"Another save completed first. Reload before saving.",conflict:true},409);
-  try { if (globalThis.caches?.default) await globalThis.caches.default.delete(new Request(url.origin + "/api/overlay")); } catch {}
+  try { if (globalThis.caches?.default) await globalThis.caches.default.delete(new Request(new URL("/api/pokemon/overlay",url.origin))); } catch {}
   return json({success:true,version:expected+1,updated_at:now,death_cascade:cascaded});
 }
 
@@ -149,7 +205,7 @@ const PAGE = String.raw`<!doctype html><html lang="en"><head><meta charset="utf-
 </style></head><body><header><a href="/">SPECTRUM <span class="muted">/ CONTROL CENTER / POKÉMON</span></a><div class="bar"><a href="/pokemon/overlay" target="_blank"><button>OBS Overlay</button></a><button id="reload">Reload</button><button class="primary" id="save">Save changes</button></div></header><main><h1>Platinum Soul Link</h1><div class="muted">Shared encounter locations, linked Pokémon and active parties.</div><div class="notice">If one caught Pokémon dies, every caught Pokémon from that encounter dies too — including boxed partners and Pokémon owned by other trainers. Failed encounters do not create Pokémon.</div><div id="status" class="status">Loading…</div><section class="card"><h2>Trainers & parties</h2><div id="trainers" class="grid"></div><button id="add-trainer">Add trainer</button></section><section class="card"><h2>Encounter locations</h2><button id="add-location">Add route / location</button><div id="locations"></div></section><section class="card"><h2>Pokémon collection</h2><div id="collection" class="grid"></div></section></main>
 <script>
 (function(){'use strict';var api='/api/admin/pokemon/state',s=null,v=0,dirty=false,$=function(x){return document.getElementById(x)},id=function(p){return p+'-'+Math.random().toString(36).slice(2,9)+'-'+Date.now().toString(36)},esc=function(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})},pOf=function(x){return s.pokemon.find(function(p){return p.id===x})},msg=function(x){$('status').textContent=x},mark=function(){dirty=true;msg('Unsaved changes')};
-async function req(method,body){var token=sessionStorage.getItem('soullink_admin_token');if(!token){token=prompt('Enter the Soul Link admin access token:');if(!token)throw Error('Admin access token required.');sessionStorage.setItem('soullink_admin_token',token.trim());token=token.trim()}var headers={'Authorization':'Bearer '+token};if(method!=='GET')headers['Content-Type']='application/json';var r=await fetch(api,{method:method,credentials:'same-origin',headers:headers,body:body?JSON.stringify(body):undefined}),d=await r.json().catch(function(){return {}});if(r.status===401){sessionStorage.removeItem('soullink_admin_token');throw Error('Invalid admin token. Reload the page and try again.')}if(!r.ok)throw Error(d.error||'Request failed');return d}
+async function req(method,body){var headers={};if(method!=='GET')headers['Content-Type']='application/json';var r=await fetch(api,{method:method,credentials:'same-origin',headers:headers,body:body?JSON.stringify(body):undefined}),d=await r.json().catch(function(){return {}});if(r.status===401)throw Error('Your Control Center session has expired. Sign in again.');if(!r.ok)throw Error(d.error||'Request failed');return d}
 function render(){var trainers=$('trainers');trainers.innerHTML=s.trainers.map(function(t){var slots=t.party.map(function(pid,i){return '<div class="slot">Slot '+(i+1)+'<select data-party="'+t.id+'" data-slot="'+i+'"><option value="">Empty</option>'+s.pokemon.filter(function(p){return p.trainer_id===t.id&&p.status==='alive'}).map(function(p){return '<option value="'+p.id+'" '+(pid===p.id?'selected':'')+'>'+esc(p.nickname||p.species_name||('#'+p.species_id))+'</option>'}).join('')+'</select></div>'}).join('');return '<div class="card"><div class="field"><label>Trainer</label><input data-name="'+t.id+'" value="'+esc(t.name)+'"></div><div class="party">'+slots+'</div></div>'}).join('');
 trainers.querySelectorAll('[data-name]').forEach(function(el){el.onchange=function(){s.trainers.find(function(t){return t.id===el.dataset.name}).name=el.value.trim().slice(0,40)||'Trainer';mark()}});
 trainers.querySelectorAll('[data-party]').forEach(function(el){el.onchange=function(){var t=s.trainers.find(function(x){return x.id===el.dataset.party}),i=Number(el.dataset.slot),x=el.value||null;if(x&&t.party.some(function(z,j){return j!==i&&z===x})){msg('That Pokémon is already in another party slot.');el.value=t.party[i]||'';return}t.party[i]=x;mark()}});

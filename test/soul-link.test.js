@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaultPokemonState, applyLinkedDeaths, moveLinkedGroup, validatePokemonState } from "../src/soul-link.js";
+import { defaultPokemonState, applyLinkedDeaths, moveLinkedGroup, validatePokemonState, handlePokemonApi } from "../src/soul-link.js";
 
 function linkedState() {
   const state=defaultPokemonState();
@@ -42,4 +42,11 @@ test("moving a link to boxes clears its party slots",()=>{
   assert.equal(moveLinkedGroup(state,"e1",null),null);
   assert.ok(state.trainers.every(t=>t.party.every(x=>x===null)));
   assert.ok(state.pokemon.every(p=>p.status==="boxed"));
+});
+
+test("editor API rejects requests without the central Control Center session", async()=>{
+  const request=new Request("https://pokemon-soulink-app.rydrakeandlonk.workers.dev/api/admin/pokemon/state");
+  const response=await handlePokemonApi(request,{CONTROL_DB:{}},new URL(request.url));
+  assert.equal(response.status,401);
+  assert.match((await response.json()).error,/Control Center authentication required/);
 });
