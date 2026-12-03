@@ -1,4 +1,4 @@
-import { handlePokemonApi, handlePokemonOverlayApi, pokemonEditorPage, pokemonOverlayPage } from "./pokemon-soul-link.js";
+import { handlePokemonApi, handlePokemonOverlayApi, pokemonEditorPage, pokemonOverlayPage } from "./soul-link.js";
 
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",...headers}});
 
