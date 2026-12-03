@@ -1,0 +1,46 @@
+name: Deploy Pokémon Soul Link Worker
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pokemon-soullink-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SOULLINK_INTERNAL_TOKEN: ${{ secrets.SOULLINK_INTERNAL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Test Soul Link logic
+        run: npm test
+      - name: Validate Cloudflare deployment settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$SOULLINK_INTERNAL_TOKEN"
+      - name: Deploy Worker
+        run: |
+          printf '%s' "$SOULLINK_INTERNAL_TOKEN" | npx wrangler secret put SOULLINK_INTERNAL_TOKEN
+          npx wrangler deploy
+      - name: Verify Worker health
+        run: |
+          curl --fail --silent --show-error https://pokemon-soulink-app.rydrakeandlonk.workers.dev/health
