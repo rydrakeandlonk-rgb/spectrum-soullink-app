@@ -100,12 +100,9 @@ async function readState(db) {
 
 export async function handlePokemonApi(request,env,url,identity) {
   if(url.pathname!=="/api/admin/pokemon/state")return json({error:"Not found"},404);
-  const supplied=request.headers.get("X-Spectrum-Internal-Token")||"";
-  const expected=String(env.SOULLINK_INTERNAL_TOKEN||"");
-  if(!expected || supplied.length!==expected.length || !crypto.subtle) return json({error:"Unauthorized"},401);
-  const a=new TextEncoder().encode(supplied), b=new TextEncoder().encode(expected);
-  let mismatch=0; for(let i=0;i<a.length;i++) mismatch|=a[i]^b[i];
-  if(mismatch!==0) return json({error:"Unauthorized"},401);
+  // This Worker has workers_dev disabled and is only reachable through the
+  // Control Center Service Binding. The gateway authenticates the browser
+  // session and supplies the verified user ID on this private request.
   const userId=String(request.headers.get("X-Spectrum-User")||"");
   if(!/^\d{1,30}$/.test(userId)) return json({error:"Unauthorized"},401);
   identity={twitch_user_id:userId};
