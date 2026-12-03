@@ -66,5 +66,18 @@ jobs:
           response="$(curl --fail --silent --show-error https://pokemon-soulink-app.rydrakeandlonk.workers.dev/health)"
           printf '%s\n' "$response"
           printf '%s' "$response" | jq -e '.ok == true and .databaseBindingConfigured == true and .editorAuthenticationConfigured == true' >/dev/null
-          status="$(curl --silent --output /dev/null --write-out '%{http_code}' https://pokemon-soulink-app.rydrakeandlonk.workers.dev/api/admin/pokemon/state)"
-          test "$status" = "401"
+          # A fresh Worker deployment can take a few seconds to reach every edge.
+          # Retry the protected API check before treating a transient edge 404 as a failure.
+          status="000"
+          for attempt in {1..10}; do
+            status="$(curl --silent --output /tmp/soullink-api-check.txt --write-out '%{http_code}' https://pokemon-soulink-app.rydrakeandlonk.workers.dev/api/admin/pokemon/state || true)"
+            if [[ "$status" == "401" ]]; then
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$status" != "401" ]]; then
+            echo "::error::Expected unauthenticated editor API to return 401; received HTTP $status."
+            cat /tmp/soullink-api-check.txt
+            exit 1
+          fi
