@@ -9,9 +9,9 @@ export default {
     if(request.method==="GET" && url.pathname==="/") return Response.redirect(new URL("/app",url),302);
     if(request.method==="GET" && url.pathname==="/app") return pokemonEditorPage();
     if(request.method==="GET" && url.pathname==="/overlay") return pokemonOverlayPage();
-    if(url.pathname==="/api/state") return handlePokemonApi(request,env,url,null);
-    if(url.pathname==="/api/overlay") return handlePokemonOverlayApi(request,env);
-    if(request.method==="OPTIONS" && url.pathname==="/api/overlay") return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Access-Control-Max-Age":"86400"}});
+    if(url.pathname==="/api/admin/pokemon/state") return handlePokemonApi(request,env,url,null);
+    if(url.pathname==="/api/pokemon/overlay") return handlePokemonOverlayApi(request,env);
+    if(request.method==="OPTIONS" && url.pathname==="/api/pokemon/overlay") return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Access-Control-Max-Age":"86400"}});
     return json({error:"Not found"},404);
   }
 };
