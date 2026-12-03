@@ -37,6 +37,20 @@ test("moving a link moves all partners into the same slot",()=>{
   assert.equal(validatePokemonState(state),null);
 });
 
+test("moving one member into a slot boxes every member of any displaced Soul Link",()=>{
+  const state=linkedState();
+  state.trainers.push({id:"t3",name:"Three",party:["p3",null,null,null,null,null]});
+  state.locations.push({id:"l2",name:"Route 2"});
+  state.encounters.push({id:"e2",location_id:"l2",outcomes:[{trainer_id:"t3",status:"caught",pokemon_id:"p3"}]});
+  state.pokemon.push({id:"p3",trainer_id:"t3",species_id:1,species_name:"Bulbasaur",status:"alive",encounter_id:"e2",location_id:"l2"});
+  assert.equal(moveLinkedGroup(state,"e1",0),null);
+  assert.equal(state.trainers[0].party[0],"p1");
+  assert.equal(state.trainers[1].party[0],"p2");
+  assert.equal(state.trainers[2].party[0],null);
+  assert.equal(state.pokemon.find(p=>p.id==="p3").status,"boxed");
+  assert.equal(validatePokemonState(state),null);
+});
+
 test("moving a link to boxes clears its party slots",()=>{
   const state=linkedState();
   assert.equal(moveLinkedGroup(state,"e1",null),null);
