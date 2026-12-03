@@ -1,4 +1,4 @@
-import { handlePokemonApi, handlePokemonOverlayApi, pokemonEditorPage, pokemonOverlayPage, requirePokemonEditorIdentity } from "./soul-link.js";
+import { handlePokemonApi, handlePokemonOverlayApi, handlePokemonSpeciesApi, pokemonEditorPage, pokemonOverlayPage, requirePokemonEditorIdentity } from "./soul-link.js";
 
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",...headers}});
 
@@ -17,6 +17,7 @@ export default {
     }
     if(request.method==="GET" && url.pathname==="/overlay") return pokemonOverlayPage();
     if(url.pathname==="/api/admin/pokemon/state") return handlePokemonApi(request,env,url);
+    if(url.pathname==="/api/admin/pokemon/species") return handlePokemonSpeciesApi(request,env);
     if(url.pathname==="/api/pokemon/overlay") return handlePokemonOverlayApi(request,env);
     if(request.method==="OPTIONS" && url.pathname==="/api/pokemon/overlay") return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Access-Control-Max-Age":"86400"}});
     return json({error:"Not found"},404);
