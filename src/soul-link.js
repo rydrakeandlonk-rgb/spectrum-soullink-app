@@ -102,12 +102,12 @@ export async function handlePokemonApi(request,env,url,identity) {
   if(url.pathname!=="/api/admin/pokemon/state")return json({error:"Not found"},404);
   // The standalone public Worker requires a private admin credential.
   // Never trust X-Spectrum-User: callers can forge arbitrary request headers.
-  const expected=String(env.SOULLINK_ADMIN_TOKEN||"");
+  const expectedToken=String(env.SOULLINK_ADMIN_TOKEN||"");
   const supplied=String(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");
-  if(!expected) return json({error:"Admin access is not configured yet. Set the SOULLINK_ADMIN_TOKEN Worker secret."},503);
-  if(supplied.length!==expected.length) return json({error:"Unauthorized"},401);
+  if(!expectedToken) return json({error:"Admin access is not configured yet. Set the SOULLINK_ADMIN_TOKEN Worker secret."},503);
+  if(supplied.length!==expectedToken.length) return json({error:"Unauthorized"},401);
   let mismatch=0;
-  for(let i=0;i<expected.length;i++) mismatch|=expected.charCodeAt(i)^supplied.charCodeAt(i);
+  for(let i=0;i<expectedToken.length;i++) mismatch|=expectedToken.charCodeAt(i)^supplied.charCodeAt(i);
   if(mismatch!==0) return json({error:"Unauthorized"},401);
   identity={twitch_user_id:String(env.SOULLINK_ADMIN_USER_ID||"standalone-admin")};
   if(request.method==="GET")return json(await readState(env.CONTROL_DB));
