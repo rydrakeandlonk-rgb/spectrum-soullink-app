@@ -1,0 +1,12 @@
+{
+  "name": "pokemon-soulink-app",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-19",
+  "workers_dev": true,
+  "observability": { "logs": { "enabled": true, "head_sampling_rate": 1 } },
+  "d1_databases": [{
+    "binding": "CONTROL_DB",
+    "database_name": "spectrum-control-center-db",
+    "database_id": "873601bb-cd67-4b5f-8b54-6730b9b8dac1"
+  }]
+}
